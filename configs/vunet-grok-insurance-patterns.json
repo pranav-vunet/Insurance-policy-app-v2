@@ -1,0 +1,400 @@
+{
+  "name": "Insurance Policy Issuance Journey - VuNet Grok Patterns",
+  "description": "Grok patterns for parsing insurance journey logs with touchpoint-based architecture",
+  "kafka_input_topic": "policyissuance-input",
+  "kafka_output_topic": "policyissuance-output",
+  
+  "blocks": [
+    {
+      "block_name": "parsing",
+      "block_id": 0,
+      "description": "Initial parsing block - tags logs by step and extracts base fields",
+      "filter_expression": null,
+      "settings": {
+        "drop_failures": false,
+        "match_extended": {
+          "message": [
+            {
+              "pattern": "(?:\\[%{DATA:log_timestamp}\\] )?\\[%{LOGLEVEL:log_level}\\] \\[%{DATA:service}\\] \\[Step: Step 1: Proposal Submission\\](?:\\s+\\[User: %{DATA:user}\\])?\\s+%{GREEDYDATA:event_message}",
+              "log_type": "step1_proposal",
+              "ins_stage": "ProposalSubmission",
+              "touchpoint": "COB"
+            },
+            {
+              "pattern": "(?:\\[%{DATA:log_timestamp}\\] )?\\[%{LOGLEVEL:log_level}\\] \\[%{DATA:service}\\] \\[Step: Step 2: KYC Verification\\](?:\\s+\\[User: %{DATA:user}\\])?\\s+%{GREEDYDATA:event_message}",
+              "log_type": "step2_kyc",
+              "ins_stage": "KYCVerification",
+              "touchpoint": "COB"
+            },
+            {
+              "pattern": "(?:\\[%{DATA:log_timestamp}\\] )?\\[%{LOGLEVEL:log_level}\\] \\[%{DATA:service}\\] \\[Step: Step 3: Risk Assessment\\](?:\\s+\\[User: %{DATA:user}\\])?\\s+%{GREEDYDATA:event_message}",
+              "log_type": "step3_risk",
+              "ins_stage": "RiskAssessment",
+              "touchpoint": "UW"
+            },
+            {
+              "pattern": "(?:\\[%{DATA:log_timestamp}\\] )?\\[%{LOGLEVEL:log_level}\\] \\[%{DATA:service}\\] \\[Step: Step 4: Premium Calculation\\](?:\\s+\\[User: %{DATA:user}\\])?\\s+%{GREEDYDATA:event_message}",
+              "log_type": "step4_premium",
+              "ins_stage": "PremiumCalculation",
+              "touchpoint": "UW"
+            },
+            {
+              "pattern": "(?:\\[%{DATA:log_timestamp}\\] )?\\[%{LOGLEVEL:log_level}\\] \\[%{DATA:service}\\] \\[Step: Step 5: Payment Authorization\\](?:\\s+\\[User: %{DATA:user}\\])?\\s+%{GREEDYDATA:event_message}",
+              "log_type": "step5_payment",
+              "ins_stage": "PaymentAuthorization",
+              "touchpoint": "PAY"
+            },
+            {
+              "pattern": "(?:\\[%{DATA:log_timestamp}\\] )?\\[%{LOGLEVEL:log_level}\\] \\[%{DATA:service}\\] \\[Step: Step 6: Policy Issuance\\](?:\\s+\\[User: %{DATA:user}\\])?\\s+%{GREEDYDATA:event_message}",
+              "log_type": "step6_policy",
+              "ins_stage": "PolicyIssuance",
+              "touchpoint": "POL"
+            },
+            {
+              "pattern": "(?:\\[%{DATA:log_timestamp}\\] )?\\[%{LOGLEVEL:log_level}\\] \\[%{DATA:service}\\] \\[Step: Step 7: Customer Notification\\](?:\\s+\\[User: %{DATA:user}\\])?\\s+%{GREEDYDATA:event_message}",
+              "log_type": "step7_notification",
+              "ins_stage": "Notification",
+              "touchpoint": "POL"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "block_name": "step1proposal",
+      "block_id": 1,
+      "description": "Extract fields from Proposal Submission step",
+      "filter_expression": "event.has('log_type') && event.get('log_type').asText() == 'step1_proposal'",
+      "settings": {
+        "drop_failures": false,
+        "match_extended": {
+          "event_message": [
+            {
+              "pattern": "Starting proposal submission process \\{\"transactionId\":\"%{DATA:txn_ref_id}\",\"proposalId\":\"%{DATA:proposal_id}\",\"customerName\":\"%{DATA:customer_name}\",\"channel\":\"%{DATA:txn_channel}\"\\}",
+              "action": "start",
+              "leg_type": "START",
+              "api_name": "submitProposal"
+            },
+            {
+              "pattern": "Validating proposal data \\{\"transactionId\":\"%{DATA:txn_ref_id}\",\"proposalId\":\"%{DATA:proposal_id}\",\"fields\":\\[%{DATA:fields}\\],\"customerName\":\"%{DATA:customer_name}\",\"email\":\"%{DATA:email_id}\",\"phone\":\"%{DATA:mobile_no}\",\"dateOfBirth\":\"%{DATA:date_of_birth}\",\"occupation\":\"%{DATA:occupation}\",\"sumAssured\":%{NUMBER:sum_assured},\"term\":%{NUMBER:term_years},\"channel\":\"%{DATA:txn_channel}\"\\}",
+              "action": "validation",
+              "leg_type": "VALIDATION",
+              "api_name": "validateProposal"
+            },
+            {
+              "pattern": "Proposal requires manual approval \\{\"transactionId\":\"%{DATA:txn_ref_id}\",\"proposalId\":\"%{DATA:proposal_id}\",\"sumAssured\":%{NUMBER:sum_assured},\"reason\":\"%{DATA:approval_reason}\"\\}",
+              "action": "manual_approval",
+              "leg_type": "MANUAL_REVIEW",
+              "api_name": "requestApproval"
+            },
+            {
+              "pattern": "Proposal submitted successfully \\{\"transactionId\":\"%{DATA:txn_ref_id}\",\"proposalId\":\"%{DATA:proposal_id}\",\"status\":\"%{DATA:status}\",\"channel\":\"%{DATA:txn_channel}\",\"customerName\":\"%{DATA:customer_name}\",\"email\":\"%{DATA:email_id}\",\"phone\":\"%{DATA:mobile_no}\",\"dateOfBirth\":\"%{DATA:date_of_birth}\",\"occupation\":\"%{DATA:occupation}\",\"sumAssured\":%{NUMBER:sum_assured},\"term\":%{NUMBER:term_years}\\}",
+              "action": "completed",
+              "leg_type": "END",
+              "api_name": "submitProposal",
+              "status": "SUCCESS"
+            },
+            {
+              "pattern": "Proposal submission failed \\{\"transactionId\":\"%{DATA:txn_ref_id}\",\"proposalId\":\"%{DATA:proposal_id}\",\"error\":\"%{DATA:response_desc}\",\"reason\":\"%{DATA:rejection_reason}\"\\}",
+              "action": "failed",
+              "leg_type": "END",
+              "api_name": "submitProposal",
+              "status": "FAILURE"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "block_name": "step2kyc",
+      "block_id": 2,
+      "description": "Extract fields from KYC Verification step",
+      "filter_expression": "event.has('log_type') && event.get('log_type').asText() == 'step2_kyc'",
+      "settings": {
+        "drop_failures": false,
+        "match_extended": {
+          "event_message": [
+            {
+              "pattern": "Starting KYC verification process \\{\"transactionId\":\"%{DATA:txn_ref_id}\",\"proposalId\":\"%{DATA:proposal_id}\"\\}",
+              "action": "start",
+              "leg_type": "START",
+              "api_name": "initiateKYC"
+            },
+            {
+              "pattern": "Verifying Aadhaar details \\{\"transactionId\":\"%{DATA:txn_ref_id}\",\"proposalId\":\"%{DATA:proposal_id}\",\"aadhaarMasked\":\"%{DATA:aadhaar}\",\"verificationType\":\"%{DATA:verification_type}\"\\}",
+              "action": "aadhaar_verification",
+              "leg_type": "AADHAAR_VERIFY",
+              "api_name": "verifyAadhaar"
+            },
+            {
+              "pattern": "Verifying PAN details \\{\"transactionId\":\"%{DATA:txn_ref_id}\",\"proposalId\":\"%{DATA:proposal_id}\",\"panMasked\":\"%{DATA:pan}\",\"verificationType\":\"%{DATA:verification_type}\"\\}",
+              "action": "pan_verification",
+              "leg_type": "PAN_VERIFY",
+              "api_name": "verifyPAN"
+            },
+            {
+              "pattern": "Validating address \\{\"transactionId\":\"%{DATA:txn_ref_id}\",\"proposalId\":\"%{DATA:proposal_id}\",\"addressType\":\"%{DATA:address_type}\",\"city\":\"%{DATA:city}\",\"state\":\"%{DATA:state}\",\"pincode\":\"%{DATA:pincode}\"\\}",
+              "action": "address_validation",
+              "leg_type": "ADDRESS_VERIFY",
+              "api_name": "validateAddress"
+            },
+            {
+              "pattern": "KYC verification completed \\{\"transactionId\":\"%{DATA:txn_ref_id}\",\"proposalId\":\"%{DATA:proposal_id}\",\"status\":\"%{DATA:kyc_status}\",\"aadhaarVerifiedAt\":\"%{DATA:aadhaar_verified_at}\",\"panVerifiedAt\":\"%{DATA:pan_verified_at}\",\"addressVerifiedAt\":\"%{DATA:address_verified_at}\",\"verifiedAt\":\"%{DATA:verified_at}\"\\}",
+              "action": "completed",
+              "leg_type": "END",
+              "api_name": "completeKYC",
+              "status": "SUCCESS"
+            },
+            {
+              "pattern": "KYC verification failed \\{\"transactionId\":\"%{DATA:txn_ref_id}\",\"proposalId\":\"%{DATA:proposal_id}\",\"error\":\"%{DATA:response_desc}\",\"failedAt\":\"%{DATA:failed_at}\"\\}",
+              "action": "failed",
+              "leg_type": "END",
+              "api_name": "completeKYC",
+              "status": "FAILURE"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "block_name": "step3risk",
+      "block_id": 3,
+      "description": "Extract fields from Risk Assessment step",
+      "filter_expression": "event.has('log_type') && event.get('log_type').asText() == 'step3_risk'",
+      "settings": {
+        "drop_failures": false,
+        "match_extended": {
+          "event_message": [
+            {
+              "pattern": "Starting risk assessment process \\{\"transactionId\":\"%{DATA:txn_ref_id}\",\"proposalId\":\"%{DATA:proposal_id}\"\\}",
+              "action": "start",
+              "leg_type": "START",
+              "api_name": "initiateRiskAssessment"
+            },
+            {
+              "pattern": "Running underwriting rules engine \\{\"transactionId\":\"%{DATA:txn_ref_id}\",\"proposalId\":\"%{DATA:proposal_id}\",\"age\":%{NUMBER:person_age},\"occupation\":\"%{DATA:occupation}\",\"sumAssured\":%{NUMBER:sum_assured},\"medicalConditionsCount\":%{NUMBER:medical_conditions_count}\\}",
+              "action": "rules_engine",
+              "leg_type": "RULES_ENGINE",
+              "api_name": "runUnderwritingRules"
+            },
+            {
+              "pattern": "Risk score calculated \\{\"transactionId\":\"%{DATA:txn_ref_id}\",\"proposalId\":\"%{DATA:proposal_id}\",\"riskScore\":%{NUMBER:risk_score},\"age\":%{NUMBER:person_age},\"occupation\":\"%{DATA:occupation}\",\"sumAssured\":%{NUMBER:sum_assured}\\}",
+              "action": "score_calculated",
+              "leg_type": "SCORE_CALC",
+              "api_name": "calculateRiskScore"
+            },
+            {
+              "pattern": "Risk assessment completed \\{\"transactionId\":\"%{DATA:txn_ref_id}\",\"proposalId\":\"%{DATA:proposal_id}\",\"riskScore\":%{NUMBER:risk_score},\"riskCategory\":\"%{DATA:risk_category}\",\"decision\":\"%{DATA:underwriting_decision}\",\"medicalCheckRequired\":%{DATA:medical_required},\"assessedAt\":\"%{DATA:assessed_at}\"\\}",
+              "action": "completed",
+              "leg_type": "END",
+              "api_name": "completeRiskAssessment",
+              "status": "SUCCESS"
+            },
+            {
+              "pattern": "Risk assessment rejected \\{\"transactionId\":\"%{DATA:txn_ref_id}\",\"proposalId\":\"%{DATA:proposal_id}\",\"riskScore\":%{NUMBER:risk_score},\"riskCategory\":\"%{DATA:risk_category}\",\"reason\":\"%{DATA:rejection_reason}\"\\}",
+              "action": "rejected",
+              "leg_type": "END",
+              "api_name": "completeRiskAssessment",
+              "status": "FAILURE"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "block_name": "step4premium",
+      "block_id": 4,
+      "description": "Extract fields from Premium Calculation step",
+      "filter_expression": "event.has('log_type') && event.get('log_type').asText() == 'step4_premium'",
+      "settings": {
+        "drop_failures": false,
+        "match_extended": {
+          "event_message": [
+            {
+              "pattern": "Starting premium calculation \\{\"transactionId\":\"%{DATA:txn_ref_id}\",\"proposalId\":\"%{DATA:proposal_id}\",\"sumAssured\":%{NUMBER:sum_assured},\"term\":%{NUMBER:term_years},\"riskCategory\":\"%{DATA:risk_category}\"\\}",
+              "action": "start",
+              "leg_type": "START",
+              "api_name": "initiatePremiumCalc"
+            },
+            {
+              "pattern": "Running rating engine \\{\"transactionId\":\"%{DATA:txn_ref_id}\",\"proposalId\":\"%{DATA:proposal_id}\",\"riskCategory\":\"%{DATA:risk_category}\",\"sumAssured\":%{NUMBER:sum_assured},\"term\":%{NUMBER:term_years},\"frequency\":\"%{DATA:payment_frequency}\"\\}",
+              "action": "rating_engine",
+              "leg_type": "RATING_ENGINE",
+              "api_name": "runRatingEngine"
+            },
+            {
+              "pattern": "Base premium calculated \\{\"transactionId\":\"%{DATA:txn_ref_id}\",\"proposalId\":\"%{DATA:proposal_id}\",\"basePremium\":%{NUMBER:base_premium},\"sumAssured\":%{NUMBER:sum_assured},\"term\":%{NUMBER:term_years},\"riskCategory\":\"%{DATA:risk_category}\"\\}",
+              "action": "base_premium_calculated",
+              "leg_type": "BASE_CALC",
+              "api_name": "calculateBasePremium"
+            },
+            {
+              "pattern": "Riders premium calculated \\{\"transactionId\":\"%{DATA:txn_ref_id}\",\"proposalId\":\"%{DATA:proposal_id}\",\"ridersCount\":%{NUMBER:riders_count},\"ridersPremium\":%{NUMBER:riders_premium},\"riderTypes\":\\[%{DATA:rider_types}\\]\\}",
+              "action": "riders_calculated",
+              "leg_type": "RIDERS_CALC",
+              "api_name": "calculateRidersPremium"
+            },
+            {
+              "pattern": "Premium calculation completed \\{\"transactionId\":\"%{DATA:txn_ref_id}\",\"proposalId\":\"%{DATA:proposal_id}\",\"basePremium\":%{NUMBER:base_premium},\"ridersPremium\":%{NUMBER:riders_premium},\"discount\":%{NUMBER:discount},\"gst\":%{NUMBER:gst},\"totalPremium\":%{NUMBER:total_premium},\"frequency\":\"%{DATA:payment_frequency}\",\"calculatedAt\":\"%{DATA:calculated_at}\"\\}",
+              "action": "completed",
+              "leg_type": "END",
+              "api_name": "completePremiumCalc",
+              "status": "SUCCESS"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "block_name": "step5payment",
+      "block_id": 5,
+      "description": "Extract fields from Payment Authorization step",
+      "filter_expression": "event.has('log_type') && event.get('log_type').asText() == 'step5_payment'",
+      "settings": {
+        "drop_failures": false,
+        "match_extended": {
+          "event_message": [
+            {
+              "pattern": "Starting payment authorization process \\{\"transactionId\":\"%{DATA:txn_ref_id}\",\"proposalId\":\"%{DATA:proposal_id}\",\"paymentTransactionId\":\"%{DATA:payment_txn_id}\",\"amount\":%{NUMBER:payment_amount},\"paymentMethod\":\"%{DATA:payment_method}\"\\}",
+              "action": "start",
+              "leg_type": "START",
+              "api_name": "initiatePayment"
+            },
+            {
+              "pattern": "Connecting to payment gateway \\{\"transactionId\":\"%{DATA:txn_ref_id}\",\"proposalId\":\"%{DATA:proposal_id}\",\"paymentTransactionId\":\"%{DATA:payment_txn_id}\",\"paymentMethod\":\"%{DATA:payment_method}\",\"amount\":%{NUMBER:payment_amount}\\}",
+              "action": "gateway_connect",
+              "leg_type": "GATEWAY_CONNECT",
+              "api_name": "connectPaymentGateway"
+            },
+            {
+              "pattern": "Requesting bank authorization \\{\"transactionId\":\"%{DATA:txn_ref_id}\",\"proposalId\":\"%{DATA:proposal_id}\",\"paymentTransactionId\":\"%{DATA:payment_txn_id}\",\"bankName\":\"%{DATA:bank_name}\",\"accountNumber\":\"%{DATA:account_number}\"\\}",
+              "action": "bank_authorization",
+              "leg_type": "BANK_AUTH",
+              "api_name": "requestBankAuth"
+            },
+            {
+              "pattern": "Payment authorization failed \\{\"transactionId\":\"%{DATA:txn_ref_id}\",\"proposalId\":\"%{DATA:proposal_id}\",\"paymentTransactionId\":\"%{DATA:payment_txn_id}\",\"error\":\"%{DATA:response_desc}\",\"failureReason\":\"%{DATA:payment_failure_reason}\",\"failureType\":\"%{DATA:failure_type}\"\\}",
+              "action": "failed",
+              "leg_type": "END",
+              "api_name": "authorizePayment",
+              "status": "FAILURE"
+            },
+            {
+              "pattern": "Retrying payment authorization \\{\"transactionId\":\"%{DATA:txn_ref_id}\",\"proposalId\":\"%{DATA:proposal_id}\",\"paymentTransactionId\":\"%{DATA:payment_txn_id}\",\"retryAttempt\":%{NUMBER:retry_attempt},\"previousError\":\"%{DATA:previous_error}\"\\}",
+              "action": "retry",
+              "leg_type": "RETRY",
+              "api_name": "retryPayment"
+            },
+            {
+              "pattern": "Payment authorized successfully \\{\"transactionId\":\"%{DATA:txn_ref_id}\",\"proposalId\":\"%{DATA:proposal_id}\",\"paymentTransactionId\":\"%{DATA:payment_txn_id}\",\"referenceNumber\":\"%{DATA:payment_reference}\",\"amount\":%{NUMBER:payment_amount},\"paymentMethod\":\"%{DATA:payment_method}\",\"retryCount\":%{NUMBER:retry_count},\"totalTimeSeconds\":%{NUMBER:total_time_seconds}\\}",
+              "action": "completed",
+              "leg_type": "END",
+              "api_name": "authorizePayment",
+              "status": "SUCCESS"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "block_name": "step6policy",
+      "block_id": 6,
+      "description": "Extract fields from Policy Issuance step",
+      "filter_expression": "event.has('log_type') && event.get('log_type').asText() == 'step6_policy'",
+      "settings": {
+        "drop_failures": false,
+        "match_extended": {
+          "event_message": [
+            {
+              "pattern": "Starting policy issuance process \\{\"transactionId\":\"%{DATA:txn_ref_id}\",\"proposalId\":\"%{DATA:proposal_id}\",\"policyNumber\":\"%{DATA:policy_number}\"\\}",
+              "action": "start",
+              "leg_type": "START",
+              "api_name": "initiatePolicyIssuance"
+            },
+            {
+              "pattern": "Policy number generated \\{\"transactionId\":\"%{DATA:txn_ref_id}\",\"proposalId\":\"%{DATA:proposal_id}\",\"policyNumber\":\"%{DATA:policy_number}\",\"customerName\":\"%{DATA:customer_name}\"\\}",
+              "action": "policy_number_generated",
+              "leg_type": "POLICY_GEN",
+              "api_name": "generatePolicyNumber"
+            },
+            {
+              "pattern": "Creating policy document \\{\"transactionId\":\"%{DATA:txn_ref_id}\",\"proposalId\":\"%{DATA:proposal_id}\",\"policyNumber\":\"%{DATA:policy_number}\",\"customerName\":\"%{DATA:customer_name}\",\"sumAssured\":%{NUMBER:sum_assured},\"term\":%{NUMBER:term_years}\\}",
+              "action": "document_creation",
+              "leg_type": "DOC_CREATE",
+              "api_name": "createPolicyDocument"
+            },
+            {
+              "pattern": "Policy document created \\{\"transactionId\":\"%{DATA:txn_ref_id}\",\"proposalId\":\"%{DATA:proposal_id}\",\"policyNumber\":\"%{DATA:policy_number}\",\"documentId\":\"%{DATA:document_id}\",\"documentType\":\"%{DATA:document_type}\",\"pages\":%{NUMBER:pages}\\}",
+              "action": "document_created",
+              "leg_type": "DOC_COMPLETE",
+              "api_name": "completePolicyDocument"
+            },
+            {
+              "pattern": "Policy issued successfully \\{\"transactionId\":\"%{DATA:txn_ref_id}\",\"proposalId\":\"%{DATA:proposal_id}\",\"policyNumber\":\"%{DATA:policy_number}\",\"customerName\":\"%{DATA:customer_name}\",\"sumAssured\":%{NUMBER:sum_assured},\"term\":%{NUMBER:term_years},\"status\":\"%{DATA:policy_status}\",\"issuedAt\":\"%{DATA:issued_at}\",\"expiryDate\":\"%{DATA:expiry_date}\",\"documentId\":\"%{DATA:document_id}\"\\}",
+              "action": "completed",
+              "leg_type": "END",
+              "api_name": "issuePolicy",
+              "status": "SUCCESS"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "block_name": "step7notification",
+      "block_id": 7,
+      "description": "Extract fields from Customer Notification step",
+      "filter_expression": "event.has('log_type') && event.get('log_type').asText() == 'step7_notification'",
+      "settings": {
+        "drop_failures": false,
+        "match_extended": {
+          "event_message": [
+            {
+              "pattern": "Starting notification process \\{\"transactionId\":\"%{DATA:txn_ref_id}\",\"proposalId\":\"%{DATA:proposal_id}\",\"policyNumber\":\"%{DATA:policy_number}\"\\}",
+              "action": "start",
+              "leg_type": "START",
+              "api_name": "initiateNotification"
+            },
+            {
+              "pattern": "Sending email confirmation \\{\"transactionId\":\"%{DATA:txn_ref_id}\",\"proposalId\":\"%{DATA:proposal_id}\",\"policyNumber\":\"%{DATA:policy_number}\",\"email\":\"%{DATA:email_id}\",\"customerName\":\"%{DATA:customer_name}\",\"notificationType\":\"%{DATA:notification_type}\"\\}",
+              "action": "email_sending",
+              "leg_type": "EMAIL_SEND",
+              "api_name": "sendEmail"
+            },
+            {
+              "pattern": "Email sent successfully \\{\"transactionId\":\"%{DATA:txn_ref_id}\",\"proposalId\":\"%{DATA:proposal_id}\",\"policyNumber\":\"%{DATA:policy_number}\",\"messageId\":\"%{DATA:message_id}\",\"recipient\":\"%{DATA:recipient}\",\"sentAt\":\"%{DATA:sent_at}\"\\}",
+              "action": "email_sent",
+              "leg_type": "EMAIL_COMPLETE",
+              "api_name": "sendEmail"
+            },
+            {
+              "pattern": "Sending SMS confirmation \\{\"transactionId\":\"%{DATA:txn_ref_id}\",\"proposalId\":\"%{DATA:proposal_id}\",\"policyNumber\":\"%{DATA:policy_number}\",\"phone\":\"%{DATA:mobile_no}\",\"notificationType\":\"%{DATA:notification_type}\"\\}",
+              "action": "sms_sending",
+              "leg_type": "SMS_SEND",
+              "api_name": "sendSMS"
+            },
+            {
+              "pattern": "SMS sent successfully \\{\"transactionId\":\"%{DATA:txn_ref_id}\",\"proposalId\":\"%{DATA:proposal_id}\",\"policyNumber\":\"%{DATA:policy_number}\",\"messageId\":\"%{DATA:message_id}\",\"recipient\":\"%{DATA:recipient}\",\"sentAt\":\"%{DATA:sent_at}\"\\}",
+              "action": "sms_sent",
+              "leg_type": "SMS_COMPLETE",
+              "api_name": "sendSMS"
+            },
+            {
+              "pattern": "Preparing policy document for delivery \\{\"transactionId\":\"%{DATA:txn_ref_id}\",\"proposalId\":\"%{DATA:proposal_id}\",\"policyNumber\":\"%{DATA:policy_number}\",\"deliveryMethod\":\"%{DATA:delivery_method}\",\"recipient\":\"%{DATA:recipient}\"\\}",
+              "action": "document_delivery_preparation",
+              "leg_type": "DOC_DELIVERY",
+              "api_name": "prepareDocumentDelivery"
+            },
+            {
+              "pattern": "All notifications sent successfully \\{\"transactionId\":\"%{DATA:txn_ref_id}\",\"proposalId\":\"%{DATA:proposal_id}\",\"policyNumber\":\"%{DATA:policy_number}\",\"customerName\":\"%{DATA:customer_name}\",\"notificationCount\":%{NUMBER:notification_count},\"notifications\":\\[%{DATA:notifications}\\]\\}",
+              "action": "completed",
+              "leg_type": "END",
+              "api_name": "completeNotification",
+              "status": "SUCCESS"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}
